@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172554">
+<meta name="description" content="Organizador de reparto a pie con ubicación GPS y mapa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<title>Reparto Pro klk</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#172033;background:#f3f5f9}
+*{box-sizing:border-box}body{margin:0;padding:0 0 24px}header{background:#172554;color:white;padding:18px 16px}
+h1{font-size:23px;margin:0}header p{margin:5px 0 0;color:#dbeafe;font-size:13px}
+main{max-width:760px;margin:auto;padding:14px;display:grid;gap:12px}
+.card{background:white;border-radius:14px;padding:14px;box-shadow:0 2px 10px #0f172a12}
+h2{font-size:16px;margin:0 0 10px}
+button{border:0;border-radius:10px;padding:12px 14px;font-weight:650;background:#1d4ed8;color:white;font-size:14px}
+button.secondary{background:#e2e8f0;color:#172033}button:disabled{opacity:.5}
+input,textarea,select{width:100%;border:1px solid #cbd5e1;border-radius:10px;padding:11px;font:inherit;background:white}
+textarea{min-height:130px;resize:vertical}.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+small,.muted{color:#64748b;font-size:12px}.status{font-size:13px;margin-top:8px;color:#334155}
+#map{height:320px;border-radius:12px;z-index:1}.stop{display:flex;gap:9px;align-items:flex-start;padding:9px 0;border-bottom:1px solid #e2e8f0}
+.stop:last-child{border:0}.stop input{width:auto;margin-top:4px}.stop .addr{flex:1;font-size:14px}.done{text-decoration:line-through;color:#94a3b8}
+.pill{display:inline-block;background:#dbeafe;color:#1e40af;border-radius:99px;padding:3px 8px;font-size:11px}
+footer{text-align:center;color:#64748b;font-size:11px;padding:10px}
+</style>
+</head>
+<body>
+<header><h1>📦 Reparto Pro klk</h1><p>Organizador de reparto a pie · GPS y mapa</p></header>
+<main>
+<section class="card">
+<h2>1. Punto de inicio</h2>
+<div class="row"><button id="gps">Usar mi ubicación GPS</button><button class="secondary" id="clearStart">Borrar</button></div>
+<p class="status" id="gpsStatus">La ubicación solo se obtiene si das permiso.</p>
+<label class="muted" for="start">O introduce coordenadas (latitud, longitud)</label>
+<input id="start" placeholder="41.3869728, 2.0131008">
+</section>
+<section class="card">
+<h2>2. Direcciones del reparto</h2>
+<label class="muted" for="area">Municipio o zona</label>
+<input id="area" value="Sant Vicenç dels Horts, Barcelona, España">
+<p class="muted">Una dirección por línea. Puedes indicar paquetes así: Carrer Nou 12 (2)</p>
+<textarea id="addresses" placeholder="Carrer Rafael Casanova 140&#10;Carrer Nou 12 (2)"></textarea>
+<div class="row"><button id="organize">Ordenar y mostrar en mapa</button><button class="secondary" id="clear">Vaciar lista</button></div>
+<p class="status" id="workStatus">El orden es una aproximación por proximidad; revisa siempre el recorrido.</p>
+</section>
+<section class="card">
+<h2>3. Mapa</h2><div id="map"></div>
+<p class="muted">El mapa y la búsqueda de direcciones necesitan conexión a internet.</p>
+</section>
+<section class="card">
+<div class="row" style="align-items:center"><h2 style="flex:2;margin:0">4. Paradas</h2><span class="pill" id="counter">0 pendientes</span></div>
+<div id="stops" class="status">Todavía no hay paradas.</div>
+</section>
+<section class="card">
+<h2>Obstáculos o calles cortadas</h2>
+<textarea id="obstacles" placeholder="Anota aquí obras, escaleras o pasos bloqueados para tenerlos presentes."></textarea>
+<small>Esta versión no detecta automáticamente obras, escaleras ni pendientes. Comprueba la accesibilidad sobre el terreno.</small>
+</section>
+</main>
+<footer>Reparto Pro klk · Aplicación web instalable</footer>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let startPoint=null, markers=[], routeStops=[];
+const map=L.map('map').setView([41.38697,2.0131],14);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const startIcon=L.divIcon({html:'<div style="background:#16a34a;color:white;border:2px solid white;border-radius:50%;width:28px;height:28px;text-align:center;line-height:24px;font-weight:bold">S</div>',className:'',iconSize:[28,28]});
+function clearMarkers(){markers.forEach(m=>map.removeLayer(m));markers=[]}
+function parseCoord(v){const a=v.trim().replace(/;/g,',').split(/[,\s]+/).filter(Boolean).map(Number);return a.length>=2&&a.every(Number.isFinite)?[a[0],a[1]]:null}
+function hav(a,b){const r=Math.PI/180,d1=(b[0]-a[0])*r,d2=(b[1]-a[1])*r,x=Math.sin(d1/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(d2/2)**2;return 6371000*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x))}
+$('gps').onclick=()=>{if(!navigator.geolocation){$('gpsStatus').textContent='Este navegador no permite GPS.';return}
+$('gpsStatus').textContent='Solicitando permiso de ubicación…';
+navigator.geolocation.getCurrentPosition(p=>{startPoint=[p.coords.latitude,p.coords.longitude];$('start').value=startPoint.join(', ');$('gpsStatus').textContent='Ubicación obtenida. Precisión aproximada: '+Math.round(p.coords.accuracy)+' m.';map.setView(startPoint,16);L.marker(startPoint,{icon:startIcon}).addTo(map).bindPopup('Punto de inicio');},e=>{$('gpsStatus').textContent='No se pudo obtener ubicación: '+e.message;},{enableHighAccuracy:true,timeout:15000,maximumAge:30000})};
+$('clearStart').onclick=()=>{startPoint=null;$('start').value='';$('gpsStatus').textContent='Punto de inicio borrado.'};
+$('start').addEventListener('change',()=>{startPoint=parseCoord($('start').value);if(startPoint){map.setView(startPoint,16);L.marker(startPoint,{icon:startIcon}).addTo(map).bindPopup('Punto de inicio')}});
+$('clear').onclick=()=>{$('addresses').value='';routeStops=[];$('stops').textContent='Todavía no hay paradas.';$('counter').textContent='0 pendientes';clearMarkers()};
+function cleanLine(line){return line.trim().replace(/^\s*[-•]\s*/,'')}
+async function geocode(q){const url='https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q);const r=await fetch(url,{headers:{'Accept-Language':'es'}});if(!r.ok)throw Error('Error buscando dirección');const d=await r.json();return d.length?[Number(d[0].lat),Number(d[0].lon)]:null}
+$('organize').onclick=async()=>{const lines=$('addresses').value.split('\n').map(cleanLine).filter(Boolean);if(!lines.length){$('workStatus').textContent='Escribe al menos una dirección.';return}
+if(!startPoint)startPoint=parseCoord($('start').value);
+$('workStatus').textContent='Buscando direcciones… No cierres esta pantalla.';$('organize').disabled=true;routeStops=[];clearMarkers();
+const area=$('area').value.trim();let found=[];
+for(let i=0;i<lines.length;i++){try{const p=await geocode(lines[i]+', '+area);if(p)found.push({text:lines[i],point:p,done:false});else found.push({text:lines[i],point:null,done:false,error:true})}catch(e){found.push({text:lines[i],point:null,done:false,error:true})} $('workStatus').textContent=`Buscando ${i+1} de ${lines.length}…`;await new Promise(r=>setTimeout(r,1100))}
+let remaining=found.filter(x=>x.point);
+if(startPoint&&remaining.length){let cur=startPoint,ordered=[];while(remaining.length){let best=0,dist=Infinity;remaining.forEach((s,i)=>{const d=hav(cur,s.point);if(d<dist){dist=d;best=i}});const next=remaining.splice(best,1)[0];ordered.push(next);cur=next.point}routeStops=ordered.concat(found.filter(x=>!x.point))}
+else routeStops=found;
+routeStops.forEach((s,i)=>{if(s.point){const m=L.marker(s.point).addTo(map).bindPopup((i+1)+'. '+s.text);markers.push(m)}});
+if(startPoint){markers.push(L.marker(startPoint,{icon:startIcon}).addTo(map).bindPopup('Inicio'))}
+const pts=routeStops.filter(s=>s.point).map(s=>s.point);if(startPoint)pts.push(startPoint);if(pts.length)map.fitBounds(L.latLngBounds(pts).pad(.12));
+renderStops();$('workStatus').textContent=`Listo: ${routeStops.filter(s=>s.point).length} direcciones ubicadas; ${routeStops.filter(s=>!s.point).length} sin localizar. Orden aproximado por distancia en línea recta.`;$('organize').disabled=false};
+function renderStops(){const box=$('stops');box.innerHTML='';routeStops.forEach((s,i)=>{const div=document.createElement('div');div.className='stop';const cb=document.createElement('input');cb.type='checkbox';cb.checked=s.done;cb.onchange=()=>{s.done=cb.checked;renderStops()};const span=document.createElement('div');span.className='addr'+(s.done?' done':'');span.textContent=(i+1)+'. '+s.text+(s.error?' · No localizada':'');div.append(cb,span);box.append(div)});const done=routeStops.filter(s=>s.done).length;$('counter').textContent=(routeStops.length-done)+' pendientes · '+done+' entregadas'}
+if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}))}
+</script>
+</body></html>
