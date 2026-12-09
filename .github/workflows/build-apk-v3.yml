@@ -1,0 +1,50 @@
+name: Crear APK v3
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar proyecto
+        uses: actions/checkout@v4
+      - name: Organizar archivos
+        run: |
+          S=app/src/main
+          place() {
+            f=$(find . -path ./.git -prune -o -name "$1" -type f -print | head -n1)
+            if [ -n "$f" ]; then
+              mkdir -p "$2"
+              if [ "$f" -ef "$2/$3" ]; then echo "OK $1 (ya estaba)"; else mv "$f" "$2/$3"; echo "OK $1"; fi
+            else echo "FALTA $1"; fi
+          }
+          place app_build.gradle app build.gradle
+          place AndroidManifest.xml $S AndroidManifest.xml
+          place MainActivity.java $S/java/com/repartoproklk/app MainActivity.java
+          place styles.xml $S/res/values styles.xml
+          place index.html $S/assets index.html
+          place sw.js $S/assets sw.js
+          place manifest.webmanifest $S/assets manifest.webmanifest
+          place icon-192.png $S/assets/icons icon-192.png
+          place icon-512.png $S/assets/icons icon-512.png
+          for r in build.gradle settings.gradle app/build.gradle $S/AndroidManifest.xml $S/java/com/repartoproklk/app/MainActivity.java $S/res/values/styles.xml $S/assets/index.html; do
+            [ -f "$r" ] || { echo "ERROR: falta $r"; exit 1; }
+          done
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compilar APK
+        run: gradle assembleDebug
+      - name: Guardar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reparto-Pro-klk-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
